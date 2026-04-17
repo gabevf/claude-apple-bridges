@@ -372,6 +372,87 @@ Add the bridges to your **global** `~/.claude/settings.json` so they work across
 
 ---
 
+## Headless / tmux Setup
+
+When running Claude Code in headless environments (tmux, SSH, launchd services), EventKit-based bridges (calendar, contacts) may fail with TCC permission errors. AppleScript-based access works without code signing.
+
+### One-time macOS permission setup
+
+Run each command **from the Mac's GUI Terminal** (not SSH/tmux) to trigger Automation consent dialogs:
+
+```bash
+osascript -e 'tell application "Calendar" to get name of every calendar'
+osascript -e 'tell application "Reminders" to get name of every list'
+osascript -e 'tell application "Contacts" to count every person'
+osascript -e 'tell application "Notes" to get name of every account'
+osascript -e 'tell application "Mail" to get name of every account'
+```
+
+Click **Allow** on each macOS consent dialog. After this, AppleScript commands work from tmux/SSH for all users on the machine.
+
+### AppleScript fallback for Calendar and Contacts
+
+The `calendar-bridge` and `contacts-bridge` binaries use EventKit, which requires Full Calendar/Contacts TCC access. Ad-hoc signed binaries may not receive these grants in tmux environments. Use AppleScript instead:
+
+**Calendar:**
+```bash
+# List calendars
+osascript -e 'tell application "Calendar" to get name of every calendar'
+
+# Today's events
+osascript -e 'tell application "Calendar"
+    set today to current date
+    set hours of today to 0
+    set minutes of today to 0
+    set seconds of today to 0
+    set tomorrow to today + (1 * days)
+    set output to ""
+    repeat with c in calendars
+        set evts to (every event of c whose start date ≥ today and start date < tomorrow)
+        repeat with e in evts
+            if allday event of e then
+                set output to output & "[All Day] " & summary of e & " (" & name of c & ")" & linefeed
+            else
+                set output to output & "[" & time string of (start date of e) & " – " & time string of (end date of e) & "] " & summary of e & " (" & name of c & ")" & linefeed
+            end if
+        end repeat
+    end repeat
+    if output = "" then return "No events today."
+    return output
+end tell'
+```
+
+**Contacts:**
+```bash
+# Count contacts
+osascript -e 'tell application "Contacts" to count every person'
+
+# Search by name
+osascript -e 'tell application "Contacts" to get name of every person whose name contains "John"'
+```
+
+**Reminders** (EventKit binary works from tmux, but AppleScript is available as fallback):
+```bash
+osascript -e 'tell application "Reminders" to get name of every list'
+osascript -e 'tell application "Reminders" to get name of every reminder of list "Groceries"'
+osascript -e 'tell application "Reminders" to make new reminder in list "Groceries" with properties {name:"Buy milk"}'
+```
+
+### TCC Permission Matrix
+
+| Bridge | Method | Works from Terminal | Works from tmux |
+|--------|--------|:------------------:|:---------------:|
+| calendar-bridge | EventKit | ✅ | ❌ (needs Developer ID) |
+| calendar (AppleScript) | osascript | ✅ | ✅ |
+| reminders-bridge | EventKit | ✅ | ✅ |
+| contacts-bridge | EventKit | ✅ | ❌ (needs Developer ID) |
+| contacts (AppleScript) | osascript | ✅ | ✅ |
+| mail-bridge | AppleScript | ✅ | ✅ |
+| notes-bridge | AppleScript | ✅ | ✅ |
+| tmux-bridge | Shell | ✅ | ✅ |
+
+---
+
 ## Requirements
 
 - macOS 13+
